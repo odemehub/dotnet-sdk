@@ -10,8 +10,9 @@ namespace Odemehub.Requests;
 public abstract class Message
 {
     /// <summary>
-    /// The endpoint this is sent to, under the team's gateway, with the token
-    /// in the address where the endpoint takes one.
+    /// The endpoint this is sent to, under the team's gateway (or the
+    /// partner's endpoints, for the partner's messages), with the token in the
+    /// address where the endpoint takes one.
     /// </summary>
     internal abstract string Path { get; }
 

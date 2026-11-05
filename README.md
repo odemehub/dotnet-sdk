@@ -1,6 +1,6 @@
 # ödemehub .NET SDK
 
-ödemehub ödeme geçidini kendi uygulamanızdan kullanmak için hazırlanmış .NET istemcisi. Kart çekmek, 3D ödeme başlatmak, sipariş, abonelik ve ödeme linki açmak, kart saklamak, iade ve iptal yapmak, taksit sormak, banka hareketlerini okumak: hepsi burada.
+ödemehub ödeme geçidini kendi uygulamanızdan kullanmak için hazırlanmış .NET istemcisi. Kart çekmek, 3D ödeme başlatmak, sipariş, abonelik ve ödeme linki açmak, kart saklamak, iade ve iptal yapmak, taksit sormak, banka hareketlerini okumak, iş ortağıysanız çalışma alanı açıp yönetmek: hepsi burada.
 
 İstemci her isteği gizli anahtarınızla imzalar, gelen her yanıtın imzasını doğrular. Siz imza, başlık ya da JSON ayrıntılarıyla uğraşmazsınız. Her uç nokta için bir metot vardır ve adı uç noktanın adıdır: `create-order` için `CreateOrderAsync()`, `retrieve-saved-cards` için `RetrieveSavedCardsAsync()`. Yalnızca .NET'in kendi `HttpClient`'ını ve `System.Text.Json`'ını kullanır; başka paket gerekmez.
 
@@ -13,7 +13,7 @@ Uç noktaların, alanların ve akışların ayrıntılı anlatımı geliştirici
 Paket henüz NuGet'te yayında değildir. SDK'yı kaynağından alıp projenize proje referansıyla ekleyin:
 
 ```bash
-git clone --branch v1.0.7 https://github.com/odemehub/dotnet-sdk.git
+git clone --branch v1.0.8 https://github.com/odemehub/dotnet-sdk.git
 dotnet add <Projeniz>.csproj reference dotnet-sdk/src/Odemehub/Odemehub.csproj
 ```
 
@@ -491,6 +491,68 @@ page.Pagination;                         // Page, PerPage, Total, LastPage; sonr
 
 Tarihler hareketin bankadaki tarihidir (`BookedAt`), geçidin okuduğu an değil; `YYYY-MM-DD` biçiminde, çalışma alanının saat dilimindedir, iki uç dahil en çok 7 gündür ve verilmezse son 7 gündür. Yanıttaki `CreatedFrom` / `CreatedTo` kullanılan günleri verir. Hareketler eskiden yeniye gelir; birden çok hesap verilirse bankanın tarihine göre iç içe sıralanır. Banka hareketleri için webhook yoktur; bu uçlar yalnızca dakikada 300 istek sınırına girer.
 
+## İş ortakları
+
+İş ortağıysanız müşterileriniz için çalışma alanlarını kendi uygulamanızdan açar ve yönetirsiniz. İş ortağı anahtarları yalnızca `PartnerClient` ile kullanılır: çalışma alanı açmak, sorgulamak, modüllerini değiştirmek ve silmek. Çalışma alanının içindeki her iş (ödeme hesabı, webhook adresi, ödeme sayfası tasarımı, ödemeler) o çalışma alanının kendi anahtarlarıyla, sıradan bir `Client` ile yapılır; bu anahtarlar her yanıtta gelir.
+
+```csharp
+var partner = new PartnerClient(new PartnerOptions
+{
+    BaseUrl = "https://sandbox.odemehub.com",
+    ApiKey = Environment.GetEnvironmentVariable("ODEMEHUB_PARTNER_API_KEY")!,
+    ApiSecret = Environment.GetEnvironmentVariable("ODEMEHUB_PARTNER_API_SECRET")!,
+});
+
+var created = await partner.CreateTeamAsync(new CreateTeam
+{
+    Name = "Kuzey Kitabevi",
+    Modules = [Module.Api, Module.Orders],   // Odemehub.Enums.Module
+});
+var team = created.Team;                 // Slug, Name, Timezone, IsTest, Modules, GatewayUrl, ApiKey, ApiSecret, CreatedAt
+
+var client = partner.TeamClient(team);   // aynı adres, çalışma alanının kendi anahtarları
+
+var providers = await client.RetrieveProvidersAsync();   // eklenebilen ödeme hesabı türleri ve istedikleri ayarlar
+var account = await client.CreatePaymentProviderAsync(new CreatePaymentProvider
+{
+    Provider = "garanti",
+    Name = "Garanti BBVA",
+    Settings = new Dictionary<string, string>
+    {
+        ["test_merchant_id"] = merchantId,   // test ortamının ayarları test_ önekiyle
+        // ... providers.Providers[i].Fields'taki diğer anahtarlar
+    },
+});
+account.PaymentProvider.Token;           // ödemelerde PaymentProviderToken
+
+await client.CreateWebhookEndpointAsync(new CreateWebhookEndpoint
+{
+    Url = "https://ornek.com/odemehub/webhook",
+    Events = [WebhookEvent.OrderPaid, WebhookEvent.TransactionSuccessful],
+});
+
+var logo = await client.CreateLogoAsync(CreateLogo.FromBytes(File.ReadAllBytes("logo.png")));
+await client.UpdateCheckoutDesignAsync(new UpdateCheckoutDesign { Logo = logo.Url, AccentColor = "#1f6feb" });
+```
+
+`PartnerClient` uçları (`/api/partner/...`):
+
+- `CreateTeamAsync()` (`CreateTeam`: `Name`, `Timezone`, `Modules`; hepsi isteğe bağlı) → `PartnerTeamDetails` (`Team`)
+- `RetrieveTeamsAsync()` (`RetrieveTeams`: `Slugs`, `Page`, `PerPage`) → `PartnerTeamList` (`Teams`, `Pagination`), eskiden yeniye
+- `UpdateTeamModulesAsync(new UpdateTeamModules { Slug = slug, Modules = [...] })` → `PartnerTeamDetails`; yalnızca gönderilen modüller açık kalır, boş liste hepsini kapatır
+- `DeleteTeamAsync(new DeleteTeam { Slug = slug })` → `DeletedTeam` (`Slug`); çalışma alanı içindekilerle birlikte kalıcı olarak silinir, anahtarları hemen geçersiz olur
+
+Modül değerleri `Odemehub.Enums.Module` altındadır: `Api`, `Orders`, `Subscription`, `PaymentLinks`, `SavedCards`, `BankTransactions`. `CustomDomain` ve `ShopifyPos`'u yalnızca ödemehub açar; yanıtta görünebilirler, istekte gönderilirse geçit 422 döner. Size ait olmayan çalışma alanı `NotFoundException` döner. İmza ve hatalar gateway istemcisiyle aynıdır; yanıtlar iş ortağının gizli anahtarıyla imzalanır. `PartnerTeam`'in `ToString()` çıktısında gizli anahtar `*****` görünür. İş ortağı uçları iş ortağı başına dakikada 60 istekle sınırlıdır.
+
+Çalışma alanının kendi `Client`'ındaki şu uçlar **yalnızca iş ortağının açtığı çalışma alanlarına açıktır**; başka bir çalışma alanı `ForbiddenException` alır:
+
+- **Ödeme hesapları:** `RetrieveProvidersAsync()` → `ProviderList` (`Provider`: `Id`, `Title`, `IsAlternative`, `Fields`; `ProviderField`: `Key`, `IsRequired`, `Type`, `Label`, `Options`), `CreatePaymentProviderAsync()` → `PaymentProviderDetails`, `RetrievePaymentProvidersAsync()` (`Tokens`) → `PaymentProviderList`, `UpdatePaymentProviderAsync()` (`Name`, `Settings`, `IsDefault = true`) → `PaymentProviderDetails`, `DeletePaymentProviderAsync()` → `DeletedPaymentProvider`. Her ayar iki kez sorulur, test olanı `test_` önekiyle; yalnızca çalışma alanının çalıştığı ortamınki zorunludur. Ayarlar hiçbir yanıtta dönmez. Alternatif ödeme yöntemi varsayılan yapılamaz; Gate kuralının kullandığı hesap silinemez (ikisinde de 422).
+- **Webhook adresleri:** `CreateWebhookEndpointAsync()` (`Url`, `Events`, `IsActive`; verilmezse açık) → `WebhookEndpointDetails`, `RetrieveWebhookEndpointsAsync()` (`Tokens`) → `WebhookEndpointList`, `UpdateWebhookEndpointAsync()` → `WebhookEndpointDetails`, `DeleteWebhookEndpointAsync()` → `DeletedWebhookEndpoint`.
+- **Çalışma alanı:** `UpdateTeamAsync()` (`Name`, `Timezone`) → `TeamDetails` (`Team`: `Slug`, `Name`, `Timezone`).
+- **Ödeme sayfası tasarımı:** `RetrieveCheckoutDesignAsync()` ve `UpdateCheckoutDesignAsync()` → `CheckoutDesignDetails` (`CheckoutDesign`). Yalnızca verilen alanlar yazılır; logoyu ya da şartlar adresini kaldırmak için `Clear = ["logo"]` / `Clear = ["terms_url"]`. Seçenekli alanlar metin olarak gider ve gelir (`Layout`: `standard`, `card`; `FormStyle`: `rounded`, `rectangular`, `pill`; `SubmitType`: `auto`, `pay`, `book`, `donate`, `subscribe`; `PaymentMethodStyle`: `list`, `tabs`). `CreateLogoAsync()` (`CreateLogo`: `Content`, ya da `CreateLogo.FromBytes(...)`) logoyu (JPG, PNG ya da WEBP; en çok 2 MB ve 3000 piksel) base64 olarak alır; dönen `LogoDetails.Url` tasarımda `Logo` olarak verilir. `create-logo` dakikada 30 istekle sınırlıdır.
+
+Ödeme hesabı ve webhook sorguları sayfalı değildir; hepsi tek yanıtta, eskiden yeniye gelir. `Tokens` en çok 50 token alır.
+
 ## İade ve iptal
 
 Ödemenin token'ı yeter. İade, sağlayıcının kapattığı ödemeden kısmen ya da tamamen; iptal, henüz kapatılmamış ödemenin tamamı.
@@ -638,8 +700,8 @@ Bütün hatalar `OdemehubException`'dan türer; tek bir `catch` hepsini yakalar.
 | Hata | Durum | Anlamı |
 | --- | --- | --- |
 | `AuthenticationException` | 401 | API anahtarı yanlış, imza tutmuyor ya da zaman damgası aralık dışında |
-| `ForbiddenException` | 403 | Çalışma alanı işlem yapamıyor (ödenmemiş bakiye) ya da ucun modülü kapalı; açtırmak için bizimle iletişime geçin |
-| `NotFoundException` | 404 | Token'la adlanan kaydı güncelleme, silme, iade ya da iptal çağrısında kayıt (sipariş, link, abonelik, kayıtlı kart, banka hesabı, ödeme) yok. Sorgular (`Retrieve*Async`; token, referans ya da tarihle) bulunamayan kaydı 404 değil boş liste olarak döner |
+| `ForbiddenException` | 403 | Çalışma alanı işlem yapamıyor (ödenmemiş bakiye), ucun modülü kapalı (açtırmak için bizimle iletişime geçin) ya da uç yalnızca iş ortağı çalışma alanlarına açık |
+| `NotFoundException` | 404 | Token'la adlanan kaydı güncelleme, silme, iade ya da iptal çağrısında kayıt (sipariş, link, abonelik, kayıtlı kart, banka hesabı, ödeme hesabı, webhook adresi, ödeme) yok; iş ortağı uçlarında çalışma alanı iş ortağının değil. Sorgular (`Retrieve*Async`; token, referans ya da tarihle) bulunamayan kaydı 404 değil boş liste olarak döner |
 | `ValidationException` | 422 | Alan hataları; `Errors` noktalı alan adıyla (`transaction.amount`, `order.items.0.name`) |
 | `RateLimitException` | 429 | İstek sınırı; `RetryAfter` saniye |
 | `SignatureException` | — | Yanıtın ya da bildirimin imzası doğrulanamadı; içeriğe güvenmeyin |
@@ -671,8 +733,19 @@ Sınırlar çalışma alanı başına ve dakikalıktır:
 | --- | --- |
 | 300 istek / dk | bütün uç noktalar |
 | 60 istek / dk | `secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card` (300'e ek olarak) |
+| 30 istek / dk | `create-logo` (300'e ek olarak) |
+| 60 istek / dk | iş ortağı uçları (`PartnerClient`), iş ortağı başına |
 
 Aşıldığında `RateLimitException` döner; `RetryAfter` kadar bekleyip aynı isteği yeniden gönderin.
+
+## 1.0.8'deki değişiklikler
+
+Eklenenler:
+
+- **İş ortağı istemcisi:** `PartnerClient` (`PartnerOptions`: `BaseUrl`, `ApiKey`, `ApiSecret`, `Timeout`; `Team` yok) ve uçları `CreateTeamAsync()` (`CreateTeam`), `RetrieveTeamsAsync()` (`RetrieveTeams`), `UpdateTeamModulesAsync()` (`UpdateTeamModules`), `DeleteTeamAsync()` (`DeleteTeam`). Yeni yanıtlar `PartnerTeamDetails`, `PartnerTeamList` ve `DeletedTeam` (`PartnerTeam`). `PartnerClient.TeamClient(team)` dönen anahtarlarla çalışma alanının `Client`'ını kurar. Modül değerleri `Odemehub.Enums.Module`'dedir.
+- **Yalnız iş ortağı çalışma alanlarına açık uçlar** (`Client`): `RetrieveProvidersAsync()`, `CreatePaymentProviderAsync()`, `RetrievePaymentProvidersAsync()`, `UpdatePaymentProviderAsync()`, `DeletePaymentProviderAsync()`, `CreateWebhookEndpointAsync()`, `RetrieveWebhookEndpointsAsync()`, `UpdateWebhookEndpointAsync()`, `DeleteWebhookEndpointAsync()`, `UpdateTeamAsync()`, `RetrieveCheckoutDesignAsync()`, `UpdateCheckoutDesignAsync()` ve `CreateLogoAsync()`; istekleri aynı adlı sınıflardır. Yeni yanıtlar `ProviderList` (`Provider`, `ProviderField`), `PaymentProviderDetails`, `PaymentProviderList`, `DeletedPaymentProvider` (`PaymentProvider`), `WebhookEndpointDetails`, `WebhookEndpointList`, `DeletedWebhookEndpoint` (`WebhookEndpoint`), `TeamDetails` (`Team`), `CheckoutDesignDetails` (`CheckoutDesign`) ve `LogoDetails`. Başka çalışma alanları bu uçlarda `ForbiddenException` alır.
+
+Kırıcı değişiklik yoktur.
 
 ## 1.0.7'deki değişiklikler
 

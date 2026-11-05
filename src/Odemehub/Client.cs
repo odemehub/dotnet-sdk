@@ -1,9 +1,5 @@
 using System;
-using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -27,11 +23,7 @@ namespace Odemehub;
 /// </remarks>
 public sealed class Client
 {
-    private static readonly HttpClient SharedHttp = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
-
-    private readonly Options _options;
-    private readonly HttpClient _http;
-    private readonly Signature _signature;
+    private readonly Transport _transport;
 
     /// <param name="options">The address and the credentials.</param>
     /// <param name="http">
@@ -41,9 +33,7 @@ public sealed class Client
     /// </param>
     public Client(Options options, HttpClient? http = null)
     {
-        _options = options;
-        _http = http ?? SharedHttp;
-        _signature = new Signature(options.ApiSecret);
+        _transport = new Transport(options.BaseUrl, options.Path, options.ApiKey, options.ApiSecret, options.Timeout, http);
     }
 
     /// <summary>
@@ -292,6 +282,124 @@ public sealed class Client
     }
 
     /// <summary>
+    /// The providers a payment account may be added for, each with the
+    /// settings it asks for. Open only to a team a partner opened.
+    /// </summary>
+    public async Task<ProviderList> RetrieveProvidersAsync(RetrieveProviders? providers = null, CancellationToken cancellationToken = default)
+    {
+        return new ProviderList(await SendAsync(providers ?? new RetrieveProviders(), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Add a payment account. Whether the provider takes its settings is not
+    /// asked here. Open only to a team a partner opened.
+    /// </summary>
+    public async Task<PaymentProviderDetails> CreatePaymentProviderAsync(CreatePaymentProvider paymentProvider, CancellationToken cancellationToken = default)
+    {
+        return new PaymentProviderDetails(await SendAsync(paymentProvider, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Payment accounts — by token, or every one of the team's — oldest
+    /// first, in one answer. Open only to a team a partner opened.
+    /// </summary>
+    public async Task<PaymentProviderList> RetrievePaymentProvidersAsync(RetrievePaymentProviders? paymentProviders = null, CancellationToken cancellationToken = default)
+    {
+        return new PaymentProviderList(await SendAsync(paymentProviders ?? new RetrievePaymentProviders(), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Rename a payment account, replace any of its settings or make it the
+    /// team's default. Only what is sent is written. Open only to a team a
+    /// partner opened.
+    /// </summary>
+    public async Task<PaymentProviderDetails> UpdatePaymentProviderAsync(UpdatePaymentProvider paymentProvider, CancellationToken cancellationToken = default)
+    {
+        return new PaymentProviderDetails(await SendAsync(paymentProvider, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Remove a payment account. Open only to a team a partner opened.
+    /// </summary>
+    public async Task<DeletedPaymentProvider> DeletePaymentProviderAsync(DeletePaymentProvider paymentProvider, CancellationToken cancellationToken = default)
+    {
+        return new DeletedPaymentProvider(await SendAsync(paymentProvider, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Put down an address the gateway posts webhooks to. Open only to a team
+    /// a partner opened.
+    /// </summary>
+    public async Task<WebhookEndpointDetails> CreateWebhookEndpointAsync(CreateWebhookEndpoint webhookEndpoint, CancellationToken cancellationToken = default)
+    {
+        return new WebhookEndpointDetails(await SendAsync(webhookEndpoint, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Webhook addresses — by token, or every one of the team's — oldest
+    /// first, in one answer. Open only to a team a partner opened.
+    /// </summary>
+    public async Task<WebhookEndpointList> RetrieveWebhookEndpointsAsync(RetrieveWebhookEndpoints? webhookEndpoints = null, CancellationToken cancellationToken = default)
+    {
+        return new WebhookEndpointList(await SendAsync(webhookEndpoints ?? new RetrieveWebhookEndpoints(), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Change a webhook address, the events it hears or whether it is on.
+    /// Only what is sent is written. Open only to a team a partner opened.
+    /// </summary>
+    public async Task<WebhookEndpointDetails> UpdateWebhookEndpointAsync(UpdateWebhookEndpoint webhookEndpoint, CancellationToken cancellationToken = default)
+    {
+        return new WebhookEndpointDetails(await SendAsync(webhookEndpoint, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Take a webhook address away. Open only to a team a partner opened.
+    /// </summary>
+    public async Task<DeletedWebhookEndpoint> DeleteWebhookEndpointAsync(DeleteWebhookEndpoint webhookEndpoint, CancellationToken cancellationToken = default)
+    {
+        return new DeletedWebhookEndpoint(await SendAsync(webhookEndpoint, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Rename the team or give it another timezone. Only what is sent is
+    /// written. Open only to a team a partner opened.
+    /// </summary>
+    public async Task<TeamDetails> UpdateTeamAsync(UpdateTeam team, CancellationToken cancellationToken = default)
+    {
+        return new TeamDetails(await SendAsync(team, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// How the team's checkout page is dressed. Open only to a team a partner
+    /// opened.
+    /// </summary>
+    public async Task<CheckoutDesignDetails> RetrieveCheckoutDesignAsync(RetrieveCheckoutDesign? checkoutDesign = null, CancellationToken cancellationToken = default)
+    {
+        return new CheckoutDesignDetails(await SendAsync(checkoutDesign ?? new RetrieveCheckoutDesign(), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Change how the team's checkout page is dressed; every payer sees it
+    /// from the next page they open. Only what is sent is written. Open only
+    /// to a team a partner opened.
+    /// </summary>
+    public async Task<CheckoutDesignDetails> UpdateCheckoutDesignAsync(UpdateCheckoutDesign checkoutDesign, CancellationToken cancellationToken = default)
+    {
+        return new CheckoutDesignDetails(await SendAsync(checkoutDesign, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Keep a logo and learn the address it is kept at, which
+    /// <see cref="UpdateCheckoutDesignAsync"/> then names it by. Open only to
+    /// a team a partner opened.
+    /// </summary>
+    public async Task<LogoDetails> CreateLogoAsync(CreateLogo logo, CancellationToken cancellationToken = default)
+    {
+        return new LogoDetails(await SendAsync(logo, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
     /// Read a word the gateway posted to one of the merchant's webhook
     /// addresses. Hand it the request exactly as it arrived — the method, the
     /// path of the address it came to (without the query string), the raw body
@@ -311,7 +419,7 @@ public sealed class Client
             throw new SignatureException("Bildirimin imzası doğrulanamadı; bildirim ödeme geçidinden gelmemiş olabilir.");
         }
 
-        return new Responses.Webhook(Decode(payload, 0));
+        return new Responses.Webhook(Transport.Decode(payload, 0));
     }
 
     public Responses.Webhook Webhook(string method, string path, string payload, string? timestamp, string? signature)
@@ -327,7 +435,7 @@ public sealed class Client
     /// </summary>
     public bool VerifyWebhook(string method, string path, byte[] payload, string? timestamp, string? signature)
     {
-        return _signature.Verify(method, path, payload, timestamp, signature);
+        return _transport.Signature.Verify(method, path, payload, timestamp, signature);
     }
 
     public bool VerifyWebhook(string method, string path, string payload, string? timestamp, string? signature)
@@ -336,168 +444,10 @@ public sealed class Client
     }
 
     /// <summary>
-    /// Sign what is being asked for, hand it to the gateway and read the answer
-    /// back. The body is signed exactly as it is sent, byte for byte, so it is
-    /// written once and used for both.
+    /// Hand a message to this team's gateway and read the answer back.
     /// </summary>
-    private async Task<JsonElement> SendAsync(Message message, CancellationToken cancellationToken)
+    private Task<JsonElement> SendAsync(Message message, CancellationToken cancellationToken)
     {
-        var method = message.Method;
-        var path = _options.Path(message.Path);
-        var body = Encoding.UTF8.GetBytes(message.ToBody().ToJsonString(Fields.Json));
-        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-
-        using var request = new HttpRequestMessage(new HttpMethod(method), _options.Url(message.Path));
-
-        request.Content = new ByteArrayContent(body);
-        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        request.Headers.Add(Options.ApiKeyHeader, _options.ApiKey);
-        request.Headers.Add(Signature.TimestampHeader, timestamp.ToString(CultureInfo.InvariantCulture));
-        request.Headers.Add(Signature.Header, _signature.Sign(method, path, body, timestamp));
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(_options.Timeout);
-
-        int status;
-        byte[] payload;
-        string? signature;
-        string? signedAt;
-        string? retryAfter;
-
-        try
-        {
-            using var response = await _http.SendAsync(request, timeout.Token).ConfigureAwait(false);
-            status = (int)response.StatusCode;
-            payload = await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false);
-            signature = Header(response, Signature.Header);
-            signedAt = Header(response, Signature.TimestampHeader);
-            retryAfter = Header(response, "Retry-After");
-        }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TransportException("Ödeme geçidine ulaşılamadı: yanıt süresinde gelmedi.", exception);
-        }
-        catch (HttpRequestException exception)
-        {
-            throw new TransportException("Ödeme geçidine ulaşılamadı: " + exception.Message, exception);
-        }
-
-        return ReadAnswer(status, payload, method, path, signedAt, signature, retryAfter);
-    }
-
-    /// <summary>
-    /// A header of the answer, or nothing when it did not carry it.
-    /// </summary>
-    private static string? Header(HttpResponseMessage response, string name)
-    {
-        var value = response.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
-
-        return string.IsNullOrEmpty(value) ? null : value;
-    }
-
-    /// <summary>
-    /// Read the answer. An outcome is answered with 200 and signed, however the
-    /// payment itself turned out: a payment the provider declined is an
-    /// outcome like any other and comes back rather than being thrown. The
-    /// signature is checked over the method and the path of the request and
-    /// the answer's own moment and body.
-    /// </summary>
-    /// <remarks>
-    /// Anything else is a refusal — the request never became a payment — and
-    /// the status says which kind: 401 credentials, 403 what the team may not
-    /// do, 404 a record that is not the team's, 422 the fields, 429 too many
-    /// requests in a minute. The gateway signs some of those too, but a
-    /// signature does not make a refusal an outcome, so the status is read
-    /// first.
-    /// </remarks>
-    private JsonElement ReadAnswer(int status, byte[] payload, string method, string path, string? signedAt, string? signature, string? retryAfter)
-    {
-        if (status == 200)
-        {
-            if (!_signature.Verify(method, path, payload, signedAt, signature))
-            {
-                throw new SignatureException("Yanıtın imzası doğrulanamadı; yanıt ödeme geçidinden gelmemiş olabilir.");
-            }
-
-            return Decode(payload, status);
-        }
-
-        var body = Parse(payload) ?? default;
-        var result = body.Field("result");
-        var message = RefusalMessage(body, result);
-
-        throw status switch
-        {
-            401 => new AuthenticationException(message),
-            403 => new ForbiddenException(message),
-            404 => new NotFoundException(message),
-            422 => new ValidationException(message, RefusalErrors(body, result)),
-            429 => new RateLimitException(message, int.TryParse(retryAfter, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) ? seconds : null),
-            _ => new UnexpectedResponseException(message, status),
-        };
-    }
-
-    /// <summary>
-    /// What a refusal says. The gateway answers in the one shape it answers
-    /// everything in, so what went wrong is found under <c>result</c>.
-    /// </summary>
-    private static string RefusalMessage(JsonElement body, JsonElement result)
-    {
-        if (result.Field("message").ValueKind == JsonValueKind.String)
-        {
-            return result.Field("message").GetString()!;
-        }
-
-        if (body.Field("message").ValueKind == JsonValueKind.String)
-        {
-            return body.Field("message").GetString()!;
-        }
-
-        return "Ödeme geçidi isteği reddetti.";
-    }
-
-    /// <summary>
-    /// Which fields a refusal is about, each with the reasons it was refused.
-    /// </summary>
-    private static IReadOnlyDictionary<string, IReadOnlyList<string>> RefusalErrors(JsonElement body, JsonElement result)
-    {
-        var errors = result.Field("errors").ValueKind == JsonValueKind.Object ? result.Field("errors") : body.Field("errors");
-        var fields = new Dictionary<string, IReadOnlyList<string>>();
-
-        if (errors.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var field in errors.EnumerateObject())
-            {
-                fields[field.Name] = field.Value.ValueKind == JsonValueKind.Array
-                    ? field.Value.EnumerateArray().Select(reason => reason.ToString()).ToArray()
-                    : new[] { field.Value.ToString() };
-            }
-        }
-
-        return fields;
-    }
-
-    /// <summary>
-    /// Read a body the signature has already vouched for.
-    /// </summary>
-    private static JsonElement Decode(byte[] payload, int status)
-    {
-        return Parse(payload) ?? throw new UnexpectedResponseException($"Ödeme geçidi {status} durumuyla okunamayan bir yanıt döndü.", status);
-    }
-
-    private static JsonElement? Parse(byte[] payload)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(payload);
-
-            return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        return _transport.SendAsync(message, cancellationToken);
     }
 }
