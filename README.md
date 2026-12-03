@@ -13,7 +13,7 @@ Uç noktaların, alanların ve akışların ayrıntılı anlatımı geliştirici
 Paket henüz NuGet'te yayında değildir. SDK'yı kaynağından alıp projenize proje referansıyla ekleyin:
 
 ```bash
-git clone --branch v1.0.8 https://github.com/odemehub/dotnet-sdk.git
+git clone --branch v1.0.9 https://github.com/odemehub/dotnet-sdk.git
 dotnet add <Projeniz>.csproj reference dotnet-sdk/src/Odemehub/Odemehub.csproj
 ```
 
@@ -351,7 +351,7 @@ Dönem bitince yeni yenileme açılır ve müşterinin varsayılan kartından ç
 
 ## Webhook
 
-Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştirdiğinde, API ödemesi bittiğinde ve bir ödeme iade ya da iptal edildiğinde geçidin **kendi sunucusu** imzalı bir JSON POST gönderir. Müşteri sekmeyi kapatıp `CallbackUrl` / `SuccessUrl` adresinize hiç dönmese de bu bildirim gelir. Adresler kodda verilmez; panelde **Ödeme Ayarları → Webhook** sayfasında tanımlanır. Bir adres birden çok olayı dinleyebilir; **Tüm olaylar** seçilirse her olay o adrese gelir. Aynı olay birden çok adreste seçilirse bildirim her adrese ayrı gider.
+Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştirdiğinde, API ödemesi bittiğinde, bir ödeme iade ya da iptal edildiğinde ve POS satışı tamamlandığında, başarısız olduğunda ya da iptal edildiğinde geçidin **kendi sunucusu** imzalı bir JSON POST gönderir. Müşteri sekmeyi kapatıp `CallbackUrl` / `SuccessUrl` adresinize hiç dönmese de bu bildirim gelir. Adresler kodda verilmez; panelde **Ödeme Ayarları → Webhook** sayfasında tanımlanır. Bir adres birden çok olayı dinleyebilir; **Tüm olaylar** seçilirse her olay o adrese gelir. Aynı olay birden çok adreste seçilirse bildirim her adrese ayrı gider.
 
 | Kaynak | Olaylar |
 | --- | --- |
@@ -359,6 +359,7 @@ Sipariş ödendiğinde, link ödemesi alındığında, abonelik durum değiştir
 | Ödeme linki | `payment_link.paid`, `payment_link.payment_refunded`, `payment_link.payment_cancelled` |
 | Abonelik | `subscription.active`, `subscription.past_due`, `subscription.cancelled`, `subscription.ended`, `subscription.completed`, `subscription.payment_refunded`, `subscription.payment_cancelled` |
 | API ödemesi | `transaction.successful`, `transaction.failed`, `transaction.expired`, `transaction.payment_refunded`, `transaction.payment_cancelled` |
+| POS satışı | `pos_sale.completed`, `pos_sale.failed`, `pos_sale.cancelled` |
 
 Sipariş, link ya da abonelikte alınan ödeme için `transaction.*` gelmez; o kaynağın kendi olayı gelir. Olay adları `Odemehub.Enums.WebhookEvent` sabitlerindedir.
 
@@ -406,12 +407,17 @@ app.MapPost("/odemehub/webhook", async (HttpRequest request, Client client) =>
     {
         var transaction = (await client.RetrievePaymentsAsync(new RetrievePayments { Token = webhook.TransactionToken })).Payments[0];
     }
+    else if (webhook.POSSaleToken is not null)   // pos_sale.*
+    {
+        var posSale = (await client.RetrievePOSSalesAsync(new RetrievePOSSales { Token = webhook.POSSaleToken })).POSSales[0];
+        // posSale.Status == POSSaleStatus.Completed ...
+    }
 
     return Results.NoContent();
 });
 ```
 
-`payment_link.*` olaylarında gövde linkin token'ının yanında ödeyenin link ödemesini (`LinkPaymentToken`) da taşır. Abonelik ve link ödemelerinin iade/iptal olaylarında `TransactionToken` da gelir; `RetrievePaymentsAsync()` yanıtındaki `OrderToken` / `PaymentLinkToken` / `LinkPaymentToken` / `SubscriptionToken` ödemenin gerçekten o kaynağa ait olduğunu gösterir. Gövde `Discount` taşımaz; indirimi ilgili `Retrieve*Async()` yanıtı verir. Yalnızca doğrulamak için `client.VerifyWebhook(...)` `bool` döner.
+`payment_link.*` olaylarında gövde linkin token'ının yanında ödeyenin link ödemesini (`LinkPaymentToken`) da taşır. Abonelik ve link ödemelerinin iade/iptal olaylarında `TransactionToken` da gelir; `RetrievePaymentsAsync()` yanıtındaki `OrderToken` / `PaymentLinkToken` / `LinkPaymentToken` / `SubscriptionToken` ödemenin gerçekten o kaynağa ait olduğunu gösterir. Gövde `Discount` taşımaz; indirimi ilgili `Retrieve*Async()` yanıtı verir. `pos_sale.*` olayları API'den gönderilen ve Shopify POS'tan gelen satışlar için gelir; gövdede yalnız `POSSaleToken` vardır (`TransactionToken` yok). Yeniden gönderilip yine başarısız olan satış `pos_sale.failed`'ı yeniden gönderir. Yalnızca doğrulamak için `client.VerifyWebhook(...)` `bool` döner.
 
 İlk gönderim olaydan 30 saniye sonra yapılır. 2xx dışında bir yanıt (ya da yanıtsızlık) başarısız sayılır; geçit 60 sn, 5 dk, 15 dk ve 30 dk arayla toplam 5 kez dener ve yönlendirmeleri izlemez. Adres panelden kapatılır ya da silinirse otomatik gönderimler durur. Denemeleri biten bildirim panelde ilgili kaydın sayfasından elle yeniden gönderilebilir; elle gönderim beklemeden, aynı `id` ve gövdeyle, bildirim kaydındaki adrese gider.
 
@@ -491,6 +497,88 @@ page.Pagination;                         // Page, PerPage, Total, LastPage; sonr
 
 Tarihler hareketin bankadaki tarihidir (`BookedAt`), geçidin okuduğu an değil; `YYYY-MM-DD` biçiminde, çalışma alanının saat dilimindedir, iki uç dahil en çok 7 gündür ve verilmezse son 7 gündür. Yanıttaki `CreatedFrom` / `CreatedTo` kullanılan günleri verir. Hareketler eskiden yeniye gelir; birden çok hesap verilirse bankanın tarihine göre iç içe sıralanır. Banka hareketleri için webhook yoktur; bu uçlar yalnızca dakikada 300 istek sınırına girer.
 
+## POS satışı
+
+Satışı çalışma alanınızın POS cihazına gönderirsiniz; cihaz kartı ya da nakdi alır ve mali fişi keser. Uçlar **Fiziksel POS** modülünü ister; kapalıysa `ForbiddenException` döner. POS cihazları yalnızca panelden (**POS Cihazları**) eklenir; cihaz ucu yoktur.
+
+```csharp
+var sent = await client.CreatePOSSaleAsync(new CreatePOSSale
+{
+    Reference = "SAT-1001",                 // en çok 64; harf, rakam, nokta, tire, alt çizgi
+    PaymentType = POSPaymentType.Card,      // Cash, Card ya da Split
+    Items =
+    [
+        new POSSaleItem { Name = "Çay", Quantity = 2, UnitAmount = "50.00", TaxRate = 20, DiscountAmount = "10.00" },
+        new POSSaleItem { Name = "Simit", Quantity = 1, UnitAmount = "15.50", TaxRate = 1 },
+    ],
+    // POSDeviceToken = deviceToken,        // verilmezse varsayılan POS cihazı
+});
+sent.POSSale?.Token;    // satışın token'ı
+sent.POSSale?.Status;   // çoğunlukla Pending: satış sıraya girdi
+
+await client.CreatePOSSaleAsync(new CreatePOSSale
+{
+    Reference = "SAT-1002",
+    PaymentType = POSPaymentType.Split,
+    Payments =
+    [
+        new POSSalePayment { Type = POSPaymentType.Cash, Amount = "250.00" },
+        new POSSalePayment { Type = POSPaymentType.Card, Amount = "750.00" },
+    ],
+    Items = [new POSSaleItem { Name = "Ayakkabı", Quantity = 1, UnitAmount = "1000.00", TaxRate = 20 }],
+});
+```
+
+Tutar gönderilmez; satış kalemlerin toplamıdır (adet × birim fiyat − indirim). `UnitAmount` KDV dahildir, `TaxRate` zorunludur ve 0, 1, 10 ya da 20 olur; `DiscountAmount` satırın indirimidir ve satır tutarından az olmalıdır. Ürün adı fişe ilk 40 karakteriyle basılır. `Currency` yalnızca `TRY` olabilir. `Payments` yalnız `Split`'te gönderilir: 2–6 parça, en çok bir nakit ve 1–5 kart, toplamı satışa eşit.
+
+Yanıt hemen döner; cihaz kartı en çok bir dakika bekler. Sonucu `RetrievePOSSalesAsync()` ya da `pos_sale.*` webhook'ları söyler.
+
+| `Status` | Anlamı |
+| --- | --- |
+| `Pending` | Sırada |
+| `Processing` | Cihazda |
+| `Printed` | Fiş kesildi, Shopify siparişi henüz ödendi olarak işaretlenmedi (yalnız Shopify POS) |
+| `Completed` | Tamamlandı |
+| `Unprinted` | Para alındı, fiş kesilmedi; aynı referansla yeniden gönderin, fiş kesilir |
+| `Failed` | Para alınmadı ya da satış yarıda kaldı; yeniden gönderin ya da iptal edin |
+| `Cancelled` | İptal edildi |
+
+**Aynı referans iki kez çekmez.** Zaman aşımında aynı referansla gönül rahatlığıyla yeniden gönderin:
+
+- satış sürüyor ya da tamamlandıysa aynı satış olduğu gibi döner;
+- cihazda yarıda kaldıysa (kâğıt bitti, parçalı satışın sıradaki kartı) aynı cihazda kaldığı yerden sürer; gövde aynı olmalıdır, yoksa 422;
+- hiçbir iz bırakmadan başarısız olduysa ya da iptal edildiyse yeni gövde ve cihazla baştan başlar;
+- cihazda yarım belge bıraktıysa 422 döner; önce `CancelPOSSaleAsync()` ile iptal edin.
+
+Çalışma alanında POS cihazı yoksa, cihaz başka bir satışı bekliyorsa (`pos_sale.pos_device_token`) ya da parçalar tutmuyorsa da `ValidationException` (422) döner.
+
+```csharp
+var cancelled = await client.CancelPOSSaleAsync(new CancelPOSSale { Token = saleToken });   // cancel-pos-sale/{token}
+
+if (!cancelled.Result.IsSuccessful)
+{
+    // cihaz adımı reddetti; nedeni cancelled.Result.Message, satış değişmedi
+}
+
+cancelled.POSSale?.Status;   // parçalı satışta Failed kaldıkça yeniden çağırın; Cancelled olunca biter
+```
+
+Yalnızca API'den gönderilmiş ve `Failed` durumundaki satış iptal edilir; Shopify POS satışı Shopify POS'tan iptal edilir. Aksi 422 döner; çalışma alanınıza ait olmayan satış `NotFoundException` döner. Parçalı satış kartlarını her çağrıda bir kart olmak üzere geri verir.
+
+```csharp
+var sales = await client.RetrievePOSSalesAsync(new RetrievePOSSales { Reference = "SAT-1001" });   // Token, Reference ya da CreatedFrom / CreatedTo; Page, PerPage
+
+foreach (var sale in sales.POSSales)
+{
+    // sale.Status, Amount, Currency, PaymentType, Items (Name, Quantity, UnitAmount, TaxRate, DiscountAmount)
+    // sale.Payments: Type, Amount, AuthorizationCode, PaidAt, CancelledAt
+    // sale.POSDevice (Token, Name), ReceiptNo, AuthorizationCode, ErrorCode, ErrorMessage, IsTest, CompletedAt
+    // sale.ShopifyOrder (Id, Name): Shopify POS satışında; Reference o zaman null
+}
+```
+
+Sorgu [Sorgulama](#sorgulama)'daki kalıptadır ve Shopify POS satışlarını da getirir. `create-pos-sale` ve `cancel-pos-sale` dakikada 60 istekle sınırlıdır.
+
 ## İş ortakları
 
 İş ortağıysanız müşterileriniz için çalışma alanlarını kendi uygulamanızdan açar ve yönetirsiniz. İş ortağı anahtarları yalnızca `PartnerClient` ile kullanılır: çalışma alanı açmak, sorgulamak, modüllerini değiştirmek ve silmek. Çalışma alanının içindeki her iş (ödeme hesabı, webhook adresi, ödeme sayfası tasarımı, ödemeler) o çalışma alanının kendi anahtarlarıyla, sıradan bir `Client` ile yapılır; bu anahtarlar her yanıtta gelir.
@@ -542,7 +630,7 @@ await client.UpdateCheckoutDesignAsync(new UpdateCheckoutDesign { Logo = logo.Ur
 - `UpdateTeamModulesAsync(new UpdateTeamModules { Slug = slug, Modules = [...] })` → `PartnerTeamDetails`; yalnızca gönderilen modüller açık kalır, boş liste hepsini kapatır
 - `DeleteTeamAsync(new DeleteTeam { Slug = slug })` → `DeletedTeam` (`Slug`); çalışma alanı içindekilerle birlikte kalıcı olarak silinir, anahtarları hemen geçersiz olur
 
-Modül değerleri `Odemehub.Enums.Module` altındadır: `Api`, `Orders`, `Subscription`, `PaymentLinks`, `SavedCards`, `BankTransactions`. `CustomDomain` ve `ShopifyPos`'u yalnızca ödemehub açar; yanıtta görünebilirler, istekte gönderilirse geçit 422 döner. Size ait olmayan çalışma alanı `NotFoundException` döner. İmza ve hatalar gateway istemcisiyle aynıdır; yanıtlar iş ortağının gizli anahtarıyla imzalanır. `PartnerTeam`'in `ToString()` çıktısında gizli anahtar `*****` görünür. İş ortağı uçları iş ortağı başına dakikada 60 istekle sınırlıdır.
+Modül değerleri `Odemehub.Enums.Module` altındadır: `Api`, `Orders`, `Subscription`, `PaymentLinks`, `SavedCards`, `BankTransactions`, `Pos`. `CustomDomain` ve `ShopifyPos`'u yalnızca ödemehub açar; yanıtta görünebilirler, istekte gönderilirse geçit 422 döner. Size ait olmayan çalışma alanı `NotFoundException` döner. İmza ve hatalar gateway istemcisiyle aynıdır; yanıtlar iş ortağının gizli anahtarıyla imzalanır. `PartnerTeam`'in `ToString()` çıktısında gizli anahtar `*****` görünür. İş ortağı uçları iş ortağı başına dakikada 60 istekle sınırlıdır.
 
 Çalışma alanının kendi `Client`'ındaki şu uçlar **yalnızca iş ortağının açtığı çalışma alanlarına açıktır**; başka bir çalışma alanı `ForbiddenException` alır:
 
@@ -667,9 +755,9 @@ foreach (var transaction in list.Payments)
 await client.RetrievePaymentsAsync(new RetrievePayments());   // son 7 gün
 ```
 
-Aynısı `RetrieveOrdersAsync` (`RetrieveOrders`), `RetrieveSubscriptionsAsync` (`RetrieveSubscriptions`), `RetrievePaymentLinksAsync` (`RetrievePaymentLinks`), `RetrieveLinkPaymentsAsync` (`RetrieveLinkPayments`; `Reference` `LINKPAY{n}` biçimindedir) ve `RetrieveSavedCardsAsync` (`RetrieveSavedCards`; `Reference` müşterinin referansıdır) için de geçerlidir. Banka hesapları ve hareketleri bu kalıba uymaz; bkz. [Banka hareketleri](#banka-hareketleri). Sipariş ve abonelik listelerinde her kaydın `Customer`'ı da gelir. Referans tekil olmadığından referansla sorgu aynı referanslı bütün kayıtları döner.
+Aynısı `RetrieveOrdersAsync` (`RetrieveOrders`), `RetrieveSubscriptionsAsync` (`RetrieveSubscriptions`), `RetrievePaymentLinksAsync` (`RetrievePaymentLinks`), `RetrieveLinkPaymentsAsync` (`RetrieveLinkPayments`; `Reference` `LINKPAY{n}` biçimindedir), `RetrieveSavedCardsAsync` (`RetrieveSavedCards`; `Reference` müşterinin referansıdır) ve `RetrievePOSSalesAsync` (`RetrievePOSSales`) için de geçerlidir. Banka hesapları ve hareketleri bu kalıba uymaz; bkz. [Banka hareketleri](#banka-hareketleri). Sipariş ve abonelik listelerinde her kaydın `Customer`'ı da gelir. Referans tekil olmadığından referansla sorgu aynı referanslı bütün kayıtları döner.
 
-**Sayfa sayfa sorgu.** Yoğun bir çalışma alanında 7 günde binlerce kayıt olabilir; sayfa isteyin. Altı sorgu isteği de (`RetrievePayments`, `RetrieveOrders`, `RetrieveSubscriptions`, `RetrievePaymentLinks`, `RetrieveLinkPayments`, `RetrieveSavedCards`) isteğe bağlı `Page` (1'den başlar) ve `PerPage` (en çok 250) alır ve bunlar öteki süzgeçlerle birlikte verilebilir. Yanıt her zaman sayfalıdır: liste yalnız o sayfanın kayıtlarını taşır ve yanıttaki `Pagination` (`Page`, `PerPage`, `Total`, `LastPage`) sayfanın yerini söyler. `Page` verilip `PerPage` verilmezse sayfa 50 kayıttır; ikisi de verilmezse ilk sayfa 250 kayıtla gelir, fazlası olduğunu `Pagination.Total` gösterir. Sıralama değişmez. Banka hareketleri de aynı kuraldadır; banka hesapları sayfasızdır.
+**Sayfa sayfa sorgu.** Yoğun bir çalışma alanında 7 günde binlerce kayıt olabilir; sayfa isteyin. Yedi sorgu isteği de (`RetrievePayments`, `RetrieveOrders`, `RetrieveSubscriptions`, `RetrievePaymentLinks`, `RetrieveLinkPayments`, `RetrieveSavedCards`, `RetrievePOSSales`) isteğe bağlı `Page` (1'den başlar) ve `PerPage` (en çok 250) alır ve bunlar öteki süzgeçlerle birlikte verilebilir. Yanıt her zaman sayfalıdır: liste yalnız o sayfanın kayıtlarını taşır ve yanıttaki `Pagination` (`Page`, `PerPage`, `Total`, `LastPage`) sayfanın yerini söyler. `Page` verilip `PerPage` verilmezse sayfa 50 kayıttır; ikisi de verilmezse ilk sayfa 250 kayıtla gelir, fazlası olduğunu `Pagination.Total` gösterir. Sıralama değişmez. Banka hareketleri de aynı kuraldadır; banka hesapları sayfasızdır.
 
 ```csharp
 var page = 1;
@@ -701,7 +789,7 @@ Bütün hatalar `OdemehubException`'dan türer; tek bir `catch` hepsini yakalar.
 | --- | --- | --- |
 | `AuthenticationException` | 401 | API anahtarı yanlış, imza tutmuyor ya da zaman damgası aralık dışında |
 | `ForbiddenException` | 403 | Çalışma alanı işlem yapamıyor (ödenmemiş bakiye), ucun modülü kapalı (açtırmak için bizimle iletişime geçin) ya da uç yalnızca iş ortağı çalışma alanlarına açık |
-| `NotFoundException` | 404 | Token'la adlanan kaydı güncelleme, silme, iade ya da iptal çağrısında kayıt (sipariş, link, abonelik, kayıtlı kart, banka hesabı, ödeme hesabı, webhook adresi, ödeme) yok; iş ortağı uçlarında çalışma alanı iş ortağının değil. Sorgular (`Retrieve*Async`; token, referans ya da tarihle) bulunamayan kaydı 404 değil boş liste olarak döner |
+| `NotFoundException` | 404 | Token'la adlanan kaydı güncelleme, silme, iade ya da iptal çağrısında kayıt (sipariş, link, abonelik, kayıtlı kart, banka hesabı, POS satışı, ödeme hesabı, webhook adresi, ödeme) yok; iş ortağı uçlarında çalışma alanı iş ortağının değil. Sorgular (`Retrieve*Async`; token, referans ya da tarihle) bulunamayan kaydı 404 değil boş liste olarak döner |
 | `ValidationException` | 422 | Alan hataları; `Errors` noktalı alan adıyla (`transaction.amount`, `order.items.0.name`) |
 | `RateLimitException` | 429 | İstek sınırı; `RetryAfter` saniye |
 | `SignatureException` | — | Yanıtın ya da bildirimin imzası doğrulanamadı; içeriğe güvenmeyin |
@@ -732,11 +820,21 @@ Sınırlar çalışma alanı başına ve dakikalıktır:
 | Sınır | Kapsam |
 | --- | --- |
 | 300 istek / dk | bütün uç noktalar |
-| 60 istek / dk | `secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card` (300'e ek olarak) |
+| 60 istek / dk | `secure-payment`, `regular-payment`, `refund-payment`, `cancel-payment`, `create-saved-card`, `delete-saved-card`, `create-pos-sale`, `cancel-pos-sale` (300'e ek olarak) |
 | 30 istek / dk | `create-logo` (300'e ek olarak) |
 | 60 istek / dk | iş ortağı uçları (`PartnerClient`), iş ortağı başına |
 
 Aşıldığında `RateLimitException` döner; `RetryAfter` kadar bekleyip aynı isteği yeniden gönderin.
+
+## 1.0.9'daki değişiklikler
+
+Eklenenler:
+
+- **Fiziksel POS satışı:** `CreatePOSSaleAsync()` (`CreatePOSSale`, `POSSaleItem`, `POSSalePayment`), `RetrievePOSSalesAsync()` (`RetrievePOSSales`; `Token`, `Reference`, `CreatedFrom` / `CreatedTo`, `Page`, `PerPage`) ve `CancelPOSSaleAsync()` (`CancelPOSSale`). Yeni yanıtlar `POSSaleDetails` ve `POSSaleList` (`POSSale`, `POSSalePayment`, `POSSaleItem`, `POSSaleDevice`, `ShopifyOrder`). Yeni sabitler `POSSaleStatus` ve `POSPaymentType` (`Odemehub.Enums`). Uçlar **Fiziksel POS** modülünü ister; kapalıysa `ForbiddenException` döner.
+- **POS satışı webhook olayları:** `pos_sale.completed`, `pos_sale.failed`, `pos_sale.cancelled` (`WebhookEvent.POSSaleCompleted`, `POSSaleFailed`, `POSSaleCancelled`); `Webhook.POSSaleToken` satışın token'ını taşır.
+- **Modül:** `Module.Pos` (`pos`).
+
+Kırıcı değişiklik yoktur.
 
 ## 1.0.8'deki değişiklikler
 

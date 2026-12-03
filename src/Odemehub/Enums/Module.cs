@@ -21,6 +21,7 @@ public static class Module
     public const string PaymentLinks = "payment_links";
     public const string SavedCards = "saved_cards";
     public const string BankTransactions = "bank_transactions";
+    public const string Pos = "pos";
     public const string CustomDomain = "custom_domain";
     public const string ShopifyPos = "shopify_pos";
 }

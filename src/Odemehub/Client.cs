@@ -282,6 +282,38 @@ public sealed class Client
     }
 
     /// <summary>
+    /// Send a sale to one of the team's POS devices under the merchant's own
+    /// reference. The answer comes at once, the sale queued; the device waits
+    /// up to a minute for the card, and <see cref="RetrievePOSSalesAsync"/>
+    /// says what became of it. The same reference sent again never charges
+    /// twice.
+    /// </summary>
+    public async Task<POSSaleDetails> CreatePOSSaleAsync(CreatePOSSale posSale, CancellationToken cancellationToken = default)
+    {
+        return new POSSaleDetails(await SendAsync(posSale, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// POS sales as they stand — by token, under one of the merchant's own
+    /// references, or the ones made between two days; Shopify POS sales
+    /// included, oldest first.
+    /// </summary>
+    public async Task<POSSaleList> RetrievePOSSalesAsync(RetrievePOSSales posSales, CancellationToken cancellationToken = default)
+    {
+        return new POSSaleList(await SendAsync(posSales, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Give up on a sale sent through the gateway that failed. A device that
+    /// refuses the step is not thrown for: the answer says why and the sale
+    /// stays as it was. A split sale gives its cards back one call at a time.
+    /// </summary>
+    public async Task<POSSaleDetails> CancelPOSSaleAsync(CancelPOSSale posSale, CancellationToken cancellationToken = default)
+    {
+        return new POSSaleDetails(await SendAsync(posSale, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
     /// The providers a payment account may be added for, each with the
     /// settings it asks for. Open only to a team a partner opened.
     /// </summary>

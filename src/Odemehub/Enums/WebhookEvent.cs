@@ -4,7 +4,8 @@ namespace Odemehub.Enums;
 /// What a webhook says happened, as the gateway writes it in
 /// <see cref="Responses.Webhook.Event"/>. The first part is what it is about —
 /// <c>order</c>, <c>payment_link</c>, <c>subscription</c>,
-/// <c>transaction</c> — and the webhook carries that thing's token.
+/// <c>transaction</c>, <c>pos_sale</c> — and the webhook carries that thing's
+/// token.
 /// </summary>
 /// <remarks>
 /// Kept as strings rather than an enum: the names carry a dot, which the
@@ -31,4 +32,7 @@ public static class WebhookEvent
     public const string TransactionExpired = "transaction.expired";
     public const string TransactionPaymentRefunded = "transaction.payment_refunded";
     public const string TransactionPaymentCancelled = "transaction.payment_cancelled";
+    public const string POSSaleCompleted = "pos_sale.completed";
+    public const string POSSaleFailed = "pos_sale.failed";
+    public const string POSSaleCancelled = "pos_sale.cancelled";
 }
