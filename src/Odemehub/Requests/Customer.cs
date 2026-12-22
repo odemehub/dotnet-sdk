@@ -22,7 +22,7 @@ public sealed class Customer
     /// <summary>Where the bill goes: the person and, when they buy for one, the company.</summary>
     public Address? BillingAddress { get; init; }
 
-    /// <summary>Where the goods go: the eight person fields only; the gateway turns down a shipping address that carries the company fields (422).</summary>
+    /// <summary>Where the goods go: the person fields only; the gateway turns down a shipping address that carries the company fields (422).</summary>
     public Address? ShippingAddress { get; init; }
 
     internal JsonObject ToBody()
@@ -53,7 +53,7 @@ public sealed class PaymentCustomer
     public string? Reference { get; init; }
 
     /// <summary>
-    /// Where the bill goes: all eight person fields, unless the team fills
+    /// Where the bill goes: the person fields, unless the team fills
     /// what is left out from its default payer, and, when they buy for one,
     /// the three company fields together. Left out, it is not sent, which
     /// only a team with a default payer may do.
@@ -70,7 +70,7 @@ public sealed class PaymentCustomer
 
 /// <summary>
 /// Where a customer is billed, or where their goods go. A payment and a kept
-/// card need the whole of the eight person fields on the billing address,
+/// card need the person fields on the billing address,
 /// unless the team fills what is left out from its default payer (Varsayılan
 /// Ödeyen); an order or a subscription takes whatever is known.
 /// </summary>
@@ -78,6 +78,9 @@ public sealed class PaymentCustomer
 /// The three company fields belong on the billing address only — the gateway
 /// turns down a shipping address that carries them — and always together: it
 /// turns down an address that names one of them without the others.
+/// Outside Türkiye (<c>Country</c> other than <c>TR</c>) the province is the
+/// city, the district is the state or region and may be left out, and so may
+/// the postal code anywhere.
 /// </remarks>
 public sealed class Address
 {
@@ -102,6 +105,9 @@ public sealed class Address
 
     public string? Country { get; init; }
 
+    /// <summary>Optional everywhere; asked of a customer abroad.</summary>
+    public string? PostalCode { get; init; }
+
     /// <summary>The company the customer is billed as. Billing address only.</summary>
     public string? CompanyTitle { get; init; }
 
@@ -120,6 +126,7 @@ public sealed class Address
             ("district", District),
             ("province", Province),
             ("country", Country),
+            ("postal_code", PostalCode),
             ("company_title", CompanyTitle),
             ("tax_number", TaxNumber),
             ("tax_office", TaxOffice));

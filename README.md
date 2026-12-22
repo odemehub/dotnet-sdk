@@ -13,7 +13,7 @@ Uç noktaların, alanların ve akışların ayrıntılı anlatımı geliştirici
 Paket henüz NuGet'te yayında değildir. SDK'yı kaynağından alıp projenize proje referansıyla ekleyin:
 
 ```bash
-git clone --branch v1.0.9 https://github.com/odemehub/dotnet-sdk.git
+git clone --branch v1.0.10 https://github.com/odemehub/dotnet-sdk.git
 dotnet add <Projeniz>.csproj reference dotnet-sdk/src/Odemehub/Odemehub.csproj
 ```
 
@@ -114,7 +114,7 @@ if (payment.Result.IsSuccessful)
 
 Reddedilen ödeme de bir sonuçtur: `Result.IsSuccessful` false, `Result.Message` neden. Yalnızca geçit isteğin kendisini reddederse (hatalı alan, yetki, hız sınırı, bulunamayan kayıt) istisna fırlatılır.
 
-Ödemede müşterinin fatura adresi (`BillingAddress`) sekiz alanıyla eksiksiz gönderilir; şirket adına alışverişte `CompanyTitle`, `TaxNumber` ve `TaxOffice` birlikte eklenir. Panelde **Varsayılan Ödeyen** açıksa `Customer`, `BillingAddress` ve sekiz alanın her biri isteğe bağlıdır: verilmeyen alanlar ödeme sağlayıcısına varsayılan ödeyenin bilgisiyle gider, müşteri yalnızca gönderdiklerinizle yazılır. Verilmeyen nesne gövdeye yazılmaz; SDK bunu denetlemez, Varsayılan Ödeyen kapalıyken eksik adresi geçit 422 ile reddeder. Ödeme ve kart saklama müşteriyi `PaymentCustomer` ile alır: yalnızca `Reference` ve `BillingAddress`. Gönderim adresi sipariş ve aboneliğe aittir; onlar `Customer` alır.
+Ödemede müşterinin fatura adresi (`BillingAddress`) kişi alanlarıyla eksiksiz gönderilir (Türkiye dışında `District` ve her yerde `PostalCode` isteğe bağlı; yurt dışında `Province` şehirdir, `District` eyalet / bölge); şirket adına alışverişte `CompanyTitle`, `TaxNumber` ve `TaxOffice` birlikte eklenir. Panelde **Varsayılan Ödeyen** açıksa `Customer`, `BillingAddress` ve sekiz alanın her biri isteğe bağlıdır: verilmeyen alanlar ödeme sağlayıcısına varsayılan ödeyenin bilgisiyle gider, müşteri yalnızca gönderdiklerinizle yazılır. Verilmeyen nesne gövdeye yazılmaz; SDK bunu denetlemez, Varsayılan Ödeyen kapalıyken eksik adresi geçit 422 ile reddeder. Ödeme ve kart saklama müşteriyi `PaymentCustomer` ile alır: yalnızca `Reference` ve `BillingAddress`. Gönderim adresi sipariş ve aboneliğe aittir; onlar `Customer` alır.
 
 **Müşteriler.** `Customer.Reference` gönderdiğiniz ödeme başarılı olunca geçit müşteriyi o referansla çalışma alanınızın müşteri listesine yazar ya da günceller; başarısız ödeme müşteriye dokunmaz. Referans göndermezseniz ödeme yine alınır ama müşteri kaydedilmez ve kart saklanamaz. Saklanan kart müşteriye bağlanır; müşterinin son ödeme yaptığı kart varsayılan kartı olur. Kayıtlı kartla ödemede `Customer.Reference` kartın saklandığı referansla aynı olmalıdır.
 
@@ -196,7 +196,7 @@ var created = await client.CreateOrderAsync(new CreateOrder
 return Results.Redirect(created.Order.CheckoutUrl!);       // müşteriyi buraya gönderin
 ```
 
-Siparişte müşterinin her parçası isteğe bağlıdır: `Reference`, `BillingAddress`, `ShippingAddress` ya da hiçbiri. `ShippingAddress` yalnızca sekiz kişi alanını taşır; firma alanları (`CompanyTitle`, `TaxNumber`, `TaxOffice`) yalnız fatura adresinde gönderilir, gönderim adresinde verilirse geçit 422 döner (abonelikte de böyle). Bir sipariş, abonelik ya da link en çok 100 kalem alır. Verilenler ödeme sayfasında dolu gelir, kalanı ödeyene sorulur. Referans verilmezse ödeyen müşteri listenize yazılmaz. `SaveAsProduct = true` olan kalem referansıyla ürün listenize yazılır (referans zorunlu); `TaxRate` verilmezse kalem vergisizdir. Gönderim yöntemleri istekte gönderilmez: panelinizdeki **Gönderim Yöntemleri** listesinden ödeyenin adresine uyanlar sunulur.
+Siparişte müşterinin her parçası isteğe bağlıdır: `Reference`, `BillingAddress`, `ShippingAddress` ya da hiçbiri. `ShippingAddress` yalnızca kişi alanlarını (posta kodu dahil) taşır; firma alanları (`CompanyTitle`, `TaxNumber`, `TaxOffice`) yalnız fatura adresinde gönderilir, gönderim adresinde verilirse geçit 422 döner (abonelikte de böyle). Bir sipariş, abonelik ya da link en çok 100 kalem alır. Verilenler ödeme sayfasında dolu gelir, kalanı ödeyene sorulur. Referans verilmezse ödeyen müşteri listenize yazılmaz. `SaveAsProduct = true` olan kalem referansıyla ürün listenize yazılır (referans zorunlu); `TaxRate` verilmezse kalem vergisizdir. Gönderim yöntemleri istekte gönderilmez: panelinizdeki **Gönderim Yöntemleri** listesinden ödeyenin adresine uyanlar sunulur.
 
 **Müşteri kilidi.** `LocksCustomer = true` gönderilirse ödeme sayfası müşteri bilgisi sormaz; gönderdiğiniz müşteriyi değiştirilemez şekilde gösterir ve ödemeyi onunla alır. Bu durumda fatura adresi eksiksiz olmalıdır; `RequiresShipping = true` ise gönderim adresi de (gönderilmezse fatura adresi kullanılır). Eksik alan varsa geçit `ValidationException` ile reddeder.
 
@@ -825,6 +825,10 @@ Sınırlar çalışma alanı başına ve dakikalıktır:
 | 60 istek / dk | iş ortağı uçları (`PartnerClient`), iş ortağı başına |
 
 Aşıldığında `RateLimitException` döner; `RetryAfter` kadar bekleyip aynı isteği yeniden gönderin.
+
+## 1.0.10'daki değişiklikler
+
+- **Posta kodu:** istek ve yanıt `Address`'ine `PostalCode` (`postal_code`) eklendi; her ülkede isteğe bağlı. Türkiye dışında (`Country` `TR` değilse) `District` (eyalet / bölge) de isteğe bağlıdır, `Province` şehirdir. Kırıcı değişiklik yok.
 
 ## 1.0.9'daki değişiklikler
 

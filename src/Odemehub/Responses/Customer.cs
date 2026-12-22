@@ -21,6 +21,7 @@ public sealed record Address
         CompanyTitle = Read.NonEmptyString(address.Field("company_title"));
         TaxNumber = Read.NonEmptyString(address.Field("tax_number"));
         TaxOffice = Read.NonEmptyString(address.Field("tax_office"));
+        PostalCode = Read.NonEmptyString(address.Field("postal_code"));
     }
 
     public string? Firstname { get; }
@@ -46,6 +47,8 @@ public sealed record Address
     public string? TaxNumber { get; }
 
     public string? TaxOffice { get; }
+
+    public string? PostalCode { get; }
 }
 
 /// <summary>
